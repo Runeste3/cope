@@ -2,8 +2,11 @@ from matplotlib import pyplot as plt
 import cv2 as cv
 import numpy as np
 import pyautogui as pag
+from pynput.keyboard import Controller
+from time import sleep
 import sys
 
+kbd = Controller()
 
 def draw_bounding_box(mask, img, title="None"):
 	res = np.where(mask == 255)
@@ -24,12 +27,32 @@ def draw_bounding_box(mask, img, title="None"):
 
 		boxes.append((iy, ix))
 		cv.putText(img, title, (ix - 25 - 15, iy - 25 - 15), cv.FONT_HERSHEY_SIMPLEX,
-	0.5, (0, 0, 255), 2)
+						0.5, (0, 0, 255), 2)
 		cv.rectangle(img, (ix - 25, iy - 25), (ix + 35, iy + 35), (0, 0, 255), 3)
 
-
+	return boxes
 
 def detect(img):
+	def attack(samu, enemy):
+		lt_rt = (samu[1] < (enemy[1] + 180)) and (samu[1] > enemy[1]) \
+					and (abs(enemy[0] - samu[0]) < 20)
+		rt_lt = ((samu[1] + 200) > enemy[1]) and (samu[1] < enemy[1]) \
+					and (abs(enemy[0] - samu[0]) < 20)
+		
+		if lt_rt:
+			kbd.press("a")
+			sleep(0.02)
+			kbd.release("a")
+			kbd.press("z")
+			kbd.release("z")
+		elif rt_lt:
+			kbd.press("d")
+			kbd.release("d")
+			sleep(0.02)
+			kbd.press("z")
+			kbd.release("z")
+
+		
 	hsv = cv.cvtColor(img, cv.COLOR_BGR2HSV)
 
 	gold_lower = np.array([20, 125, 255])
@@ -40,31 +63,35 @@ def detect(img):
 	samurai_lower = np.array([75, 130, 170])
 	samurai_upper = np.array([120, 200, 255])
 	samurai = cv.inRange(hsv, samurai_lower, samurai_upper)
-	draw_bounding_box(samurai, img, "Samurai")
+	sam = draw_bounding_box(samurai, img, "Samurai")
 
 	bird_lower = np.array([80, 115, 140])
 	bird_upper = np.array([255, 120, 255])
 	bird = cv.inRange(hsv, bird_lower, bird_upper)
-	draw_bounding_box(bird, img, "Enemy Bird")
+	bds = draw_bounding_box(bird, img, "Enemy Bird")
 
 	burger_lower = np.array([15, 120, 164])
 	burger_upper = np.array([20, 140, 240])
 	burger = cv.inRange(hsv, burger_lower, burger_upper)
-	draw_bounding_box(burger, img, "Enemy Burger")
+	brgs = draw_bounding_box(burger, img, "Enemy Burger")
+
+	if sam:
+		if brgs:
+			for brg in brgs:
+				attack(sam[0], brg)
 
 	return img
 
 
 if __name__ == "__main__":
 	while True:
-		ss = pag.screenshot(region=(0, 200, 2100, 1200))
-		ss = np.array(ss)
-		rgb = cv.cvtColor(ss, cv.COLOR_RGBA2RGB)
+		ss = pag.screenshot(region=(50, 100, 950, 600))
+		rgb = np.array(ss)
 		bgr = rgb[:,:,::-1].copy()
 		
 		anotated = detect(bgr)
 
-		resized = cv.resize(anotated, (400, 500))
+		resized = cv.resize(anotated, (750, 500))
 
 		cv.imshow("live", resized)
 
