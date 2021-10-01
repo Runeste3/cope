@@ -32,6 +32,10 @@ def draw_bounding_box(mask, img, title="None"):
 
 	return boxes
 
+def draw_attack(direct, img):
+	cv.putText(img, "Attack " + direct, ((1920 // 2) - 25 - 15, 900 - 25 - 15), cv.FONT_HERSHEY_SIMPLEX,
+						0.5, (0, 0, 255), 2)
+	
 def detect(img):
 	def attack(samu, enemy):
 		lt_rt = (samu[1] < (enemy[1] + 180)) and (samu[1] > enemy[1]) \
@@ -40,17 +44,9 @@ def detect(img):
 					and (abs(enemy[0] - samu[0]) < 20)
 		
 		if lt_rt:
-			kbd.press("a")
-			sleep(0.02)
-			kbd.release("a")
-			kbd.press("z")
-			kbd.release("z")
+			draw_attack("Right", img)
 		elif rt_lt:
-			kbd.press("d")
-			kbd.release("d")
-			sleep(0.02)
-			kbd.press("z")
-			kbd.release("z")
+			draw_attack("Left", img)
 
 		
 	hsv = cv.cvtColor(img, cv.COLOR_BGR2HSV)
@@ -84,18 +80,20 @@ def detect(img):
 
 
 if __name__ == "__main__":
-	while True:
-		ss = pag.screenshot(region=(50, 100, 950, 600))
-		rgb = np.array(ss)
-		bgr = rgb[:,:,::-1].copy()
+	stream = cv.VideoCapture("demo.avi")
+	while stream.isOpened():
+		ret, frame = stream.read()
 		
-		anotated = detect(bgr)
+		if ret:
+			anotated = detect(frame)
 
-		resized = cv.resize(anotated, (750, 500))
+			resized = cv.resize(anotated, (750, 500))
 
-		cv.imshow("live", resized)
+			cv.imshow("live", frame)
 
-		if cv.waitKey(1) == ord("q"):
-			break
+			if cv.waitKey(1) == ord("q"):
+				break
 		
+	stream.release()
+	cv.destroyAllWindows()
 
