@@ -5,6 +5,7 @@ import pyautogui as pag
 from pynput.keyboard import Controller
 from time import sleep
 import sys
+from os.path import isfile
 
 kbd = Controller()
 
@@ -80,20 +81,38 @@ def detect(img):
 
 
 if __name__ == "__main__":
-	stream = cv.VideoCapture("demo.avi")
-	while stream.isOpened():
-		ret, frame = stream.read()
-		
-		if ret:
-			anotated = detect(frame)
-
-			resized = cv.resize(anotated, (750, 500))
-
-			cv.imshow("live", frame)
-
+	if sys.argv[1] == "0":
+		PRED = "record/ss"
+		SUFF = ".png"
+		i = 0
+		while isfile(PRED + str(i) + SUFF):
+			img = cv.imread(PRED + str(i) + SUFF)
+			anotated = detect(img)
+			resized = cv.resize(img, (750, 500))
+			
+			cv.imshow("live", resized)
+			
+			i += 1
+			
 			if cv.waitKey(1) == ord("q"):
 				break
+	else:
+		stream = cv.VideoCapture("demo.avi")
+		while stream.isOpened():
+			ret, frame = stream.read()
+			
+			if ret:
+				frame = frame[200:800, 400:1500, ::]
+				anotated = detect(frame)
+	
+				resized = cv.resize(anotated, (750, 500))
+	
+				cv.imshow("live", resized)
+	
+				if cv.waitKey(1) == ord("q"):
+					break
+			
+		stream.release()
 		
-	stream.release()
 	cv.destroyAllWindows()
 
