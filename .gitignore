@@ -2,3 +2,5 @@
 .DS_Store
 *.avi
 record/
+*.png
+__*

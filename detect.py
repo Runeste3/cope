@@ -2,6 +2,7 @@ from matplotlib import pyplot as plt
 import cv2 as cv
 import numpy as np
 import pyautogui as pag
+import math
 from pynput.keyboard import Controller
 from time import sleep
 import sys
@@ -34,20 +35,31 @@ def draw_bounding_box(mask, img, title="None"):
 	return boxes
 
 def draw_attack(direct, img):
-	cv.putText(img, "Attack " + direct, ((1920 // 2) - 25 - 15, 900 - 25 - 15), cv.FONT_HERSHEY_SIMPLEX,
-						0.5, (0, 0, 255), 2)
+	cv.putText(img, "Attack " + direct, (500, 500), cv.FONT_HERSHEY_SIMPLEX,
+						0.5, (0, 255, 0), 2)
 	
 def detect(img):
 	def attack(samu, enemy):
-		lt_rt = (samu[1] < (enemy[1] + 180)) and (samu[1] > enemy[1]) \
-					and (abs(enemy[0] - samu[0]) < 20)
-		rt_lt = ((samu[1] + 200) > enemy[1]) and (samu[1] < enemy[1]) \
-					and (abs(enemy[0] - samu[0]) < 20)
+		attack_dist = 120
+		samu = [samu[1], samu[0]]
+		enemy = [enemy[1], enemy[0]]
+
+		def direction_nattack():
+			x_diff = samu[0] - enemy[0]
+			y_diff = samu[1] - enemy[1]
+
+			if abs(x_diff) >= abs(y_diff):
+				if x_diff < 0:
+					draw_attack("Right", img)
+				else:
+					draw_attack("Left", img)
+			else:
+				if y_diff < 0:
+					draw_attack("Bottom", img)
 		
-		if lt_rt:
-			draw_attack("Right", img)
-		elif rt_lt:
-			draw_attack("Left", img)
+		if math.dist(samu, enemy) <= attack_dist:
+			direction_nattack()
+		
 
 		
 	hsv = cv.cvtColor(img, cv.COLOR_BGR2HSV)
@@ -72,15 +84,23 @@ def detect(img):
 	burger = cv.inRange(hsv, burger_lower, burger_upper)
 	brgs = draw_bounding_box(burger, img, "Enemy Burger")
 
+	blades_lower = np.array([97, 107, 92])
+	blades_upper = np.array([97, 108, 135])
+	blades = cv.inRange(hsv, blades_lower, blades_upper)
+	blds = draw_bounding_box(blades, img, "Blade")
+
 	if sam:
 		if brgs:
 			for brg in brgs:
 				attack(sam[0], brg)
+			for brd in bds:
+				attack(sam[0], brd)
 
 	return img
 
 
 if __name__ == "__main__":
+	paused = False
 	if sys.argv[1] == "0":
 		PRED = "record/ss"
 		SUFF = ".png"
@@ -98,19 +118,30 @@ if __name__ == "__main__":
 				break
 	else:
 		stream = cv.VideoCapture("demo.avi")
+		write = False	
+		i = 0
 		while stream.isOpened():
-			ret, frame = stream.read()
+			if not paused:
+				ret, frame = stream.read()
 			
-			if ret:
-				frame = frame[200:800, 400:1500, ::]
-				anotated = detect(frame)
-	
-				resized = cv.resize(anotated, (750, 500))
-	
-				cv.imshow("live", resized)
-	
-				if cv.waitKey(1) == ord("q"):
-					break
+				if ret:
+					frame = frame[200:800, 400:1500, ::]
+					if write: 
+						cv.imwrite("test" + str(i) + ".png", frame)
+						i += 1
+					anotated = detect(frame)
+		
+					resized = cv.resize(anotated, (750, 500))
+		
+			cv.imshow("live", resized)
+
+			key = cv.waitKey(1)
+
+			if key == ord("q"):
+				break
+			elif key == ord("p"):
+				write = True
+				#paused = not paused
 			
 		stream.release()
 		
