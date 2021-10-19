@@ -48,6 +48,31 @@ if len(sys.argv) > 2:
                 if not (type(ans) is prototype.Samurai) else
                 ans.SPEED))
 
+elif len(sys.argv) > 1: 
+    if sys.argv[1] == "actions":
+        gs = prototype.GameState(prototype.MAP_1)
+        gs.gb.position = prototype.Point(50, 520)
+        gs.samurai.position = prototype.Point(250, 94)
+        res = prototype.intervene(gs)
+        print(res)
+
+        def unpack(tpl):
+            for x in tpl:
+                checknprint(x)
+
+        def checknprint(x):
+            if type(x) is tuple:
+                unpack(x)
+            elif x is None:
+                return
+            else:
+                gs.enemies += (prototype.Burger(None, None, 0, (x.x, x.y)),)
+                
+
+        unpack(res)
+        prototype.draw(next(prototype.frame_gen("demo.avi")), gs, None)
+        prototype.cv.waitKey(0)
+
 else:
     try:
         f_gen = prototype.frame_gen("demo.avi")
