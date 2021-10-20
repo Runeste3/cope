@@ -51,26 +51,23 @@ if len(sys.argv) > 2:
 elif len(sys.argv) > 1: 
     if sys.argv[1] == "actions":
         gs = prototype.GameState(prototype.MAP_1)
-        gs.gb.position = prototype.Point(50, 520)
-        gs.samurai.position = prototype.Point(250, 94)
+        gs.gb.position = prototype.Point(500, 370)
+        gs.samurai.position = prototype.Point(670, 100)
         res = prototype.intervene(gs)
+        img = next(prototype.frame_gen("demo.avi"))
         print(res)
 
         def unpack(tpl):
-            for x in tpl:
-                checknprint(x)
-
-        def checknprint(x):
-            if type(x) is tuple:
-                unpack(x)
-            elif x is None:
-                return
-            else:
-                gs.enemies += (prototype.Burger(None, None, 0, (x.x, x.y)),)
+            old_pnt = None
+            for pnt in tpl:
+                if not (old_pnt is None):
+                    prototype.cv.line(img, (old_pnt.x, old_pnt.y), (pnt.x, pnt.y), (0, 255, 0), 3)
+                gs.enemies += (prototype.Burger(None, None, 0, (pnt.x, pnt.y)),)
+                old_pnt = pnt
                 
 
         unpack(res)
-        prototype.draw(next(prototype.frame_gen("demo.avi")), gs, None)
+        prototype.draw(img, gs, None)
         prototype.cv.waitKey(0)
 
 else:

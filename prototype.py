@@ -9,6 +9,8 @@ class Point:
         self.x = x
         self.y = y
 
+    def __repr__(self):
+        return "Point({0}, {1})".format(self.x, self.y)
 
 class Size:
     def __init__(self, w, h):
@@ -23,13 +25,23 @@ class ColorRange:
 
 
 class Platform:
-	WIDTH = 31
+    WIDTH = 31
 
-	def __init__(self, lth, lvl, lcn, main=False):
-		self.length   = lth
-		self.level    = lvl
-		self.location = Point(lcn[0], lcn[1]) 
-		self.main     = main    # True means this platform contains exit door
+    def __init__(self, lth, lvl, lcn, main=False):
+        self.length   = lth
+        self.level    = lvl
+        self.location = Point(lcn[0], lcn[1]) 
+        self.main     = main
+    
+    def get_edges(self):
+        ledg = self.location
+        redg = Point(self.location.x + self.length,
+                     self.location.y)
+        return ledg, redg
+
+    def __repr__(self):
+        return ("Platfrom -> level: {0}, x: {1}, y: {2}"
+                .format(self.level, self.location.x, self.location.y))
 
 
 class Direction:
@@ -55,22 +67,6 @@ class Obj:
         self.size     = Size(      s[0], s[1]) 
         self.clr_rng  = ColorRange(c[0], c[1])
 
-    def get_platform(self, mp):
-        # tuple of Platform, Point -> Platform, int
-        # Return the platform under object with distance from edge
-        #   if no platform underneath return None
-        def find_platform(pms, p):
-            if pms == ():
-                return None, 0
-            else:
-                pm = pms[0]
-                if pm.location.x <= p.x <= (pm.location.x + pm.length):
-                    if 1 < abs(p.y - pm.location.y) < 40:
-                        return pm, (self.position.x - pm.location.x)
-
-                return find_platform(pms[1:], p)
-        
-        return find_platform(mp, self.position)
 
 
 
@@ -125,7 +121,7 @@ class Samurai(Entity):
         else:
             self.direction = None
 
-        pltfrm, dst = self.get_platform(gs.map)
+        pltfrm, _ = gs.map.get_platform(self.position) 
 
         if pltfrm is None:
             self.state = State.JUMP
@@ -198,7 +194,7 @@ class Burger(Enemy):
 
         if old_pos is None: return
 
-        pltfrm, dst = self.get_platform(gs.map)
+        pltfrm, _ = gs.map.get_platform(self.position) 
 
         if pltfrm is None:
             if (old_pos.y < self.position.y and
@@ -254,16 +250,103 @@ class Jump(Move):
         self.vert_direction = vdrc
 
 
+class Map:
+    def __init__(self, *args, level=0):
+        self.pms   = {}
+        self.graph = {}
+        for i, pm in enumerate(args):
+            self.pms[i] = pm
+
+        if level == 1:
+            self.graph = {
+                0:(2,3,1),
+                1:(3,),
+                2:(0,3,1,4),
+                3:(0,1,4,6,7),
+                4:(2,3,5),
+                5:(4,3,6,7),
+                6:(5,3,7),
+                7:(3,)
+                    }
+
+
+
+    # int, int -> tuple of tuple of int
+    # Return a set of sequences that
+    # lead from start(platform)
+    # to goal(platform)
+    def paths(self, start, goal):
+        def aux(rsf=(start,), visited=(), acc=()):
+            if rsf[-1] == goal:
+                return aux(rsf[:-1], visited, acc + (rsf,)) 
+            elif len(rsf) > 6 or rsf[-1] in rsf[:-1]:
+                return aux(rsf[:-1], visited + (rsf,), acc) 
+            else:
+                for node in self.graph[rsf[-1]]:
+                    if (rsf + (node,)) in visited:
+                        continue
+                    else:
+                        seq = rsf + (node,)
+                        return aux(seq, visited + (seq,), acc)
+                if len(rsf) == 1:
+                    return acc
+                else:
+                    return aux(rsf[:-1], visited, acc)
+
+
+        lst = list(aux())
+
+        lst.sort(key=len)
+        tpl = tuple(lst)
+
+        ntpl = ()
+        for seq in tpl:
+            nseq = ()
+            for i in seq:
+                nseq += (self.pms[i],)
+            ntpl += (nseq,)
+                
+
+        return ntpl 
+
+
+    # None -> tuple of Platfrom
+    # Return all platforms in self
+    # in a tuple
+    def get_pms_astpl(self):
+        return tuple(self.pms.values())
+
+    # Point -> Platform, int|None
+    # Find the platform and its' id 
+    # if pnt lies on
+    # if pnt isn't on any platform
+    # return None
+    def get_platform(self, pnt):
+        def find_platform(pms, p):
+            if pms == ():
+                return None
+            else:
+                pm = pms[0]
+                if pm.location.x <= p.x <= (pm.location.x + pm.length):
+                    if 1 < abs(p.y - pm.location.y) < 40:
+                        return pm, abs(len(pms) - 8)
+
+                return find_platform(pms[1:], p)
+        
+        return find_platform(self.get_pms_astpl(), pnt)
+
+
+
 # CONSTANTS
 GC_SP   = 470, 170
 WIDTH   = 965
 HEIGHT  = 600
-MAP_1   = (Platform(606, 1, (178, 398), main=True), 
-		   Platform(117, 0, (0  , 533)),
-		   Platform(84 , 2, (0  , 266)), Platform(142, 2, (411, 266)),
-		   Platform(175, 3, (178, 133)), Platform(175, 3, (611, 133)),
-		   Platform(84 , 2, (879, 266)), Platform(118, 0, (845, 533))) 
-
+MAP_1   = Map(Platform(84 , 2, (0  , 266)), Platform(117, 0, (0  , 533)),
+              Platform(175, 3, (178, 133)), 
+              Platform(606, 1, (178, 398),  main=True), 
+		      Platform(142, 2, (411, 266)), Platform(175, 3, (611, 133)),
+		      Platform(84 , 2, (879, 266)), Platform(118, 0, (845, 533)), 
+              level=1) 
 # ---------------------------------------------------------------------------------------
 # DATA DEFINITIONS:
 #
@@ -301,7 +384,6 @@ S3 = Size(70, 70)   # Largest possible size
 #
 #
 # INVARIANTS:
-# - Each Platform leads to lower and upper level platforms only.
 # - Only one Platform can be the main per game map.
 #
 # Platform is Platform(int, int, tuple(int, int)) 
@@ -583,122 +665,104 @@ def main():
 # <Use 'python tests.py actions' to test this function>
 #
 def intervene(gs):
-    # Point, Point, Direction -> bool
-    # Return whether direction from pa to pb
-    #   is the same as drc
-    def drc_align(pa, pb, drc):
-        return drc == (Direction.L if
-                       pa.x > pb.x else
-                       Direction.R)
+    _, spi  = gs.map.get_platform(gs.samurai.position)
+    _, gbpi = gs.map.get_platform(gs.gb.position)
 
-    #  int -> tuple of Platform
-    # Return Platforms which has
-    #   the same level as lvl
-    def get_pms_bylvl(lvl):
-        pms = ()
-        for pm in gs.map:
-            if pm.level == lvl:
-                pms = pms + (pm,)
-        return pms
+    sms = gs.samurai.size
 
-    # tuple of Platform -> tuple of Pair of Point 
-    # Return ends of each platform in pms
-    def pms_to_pnts(pms, acc=()):
-        if pms == ():
-            return acc
-        else:
-            fst = pms[0]
-            edga = (None if fst.location.x == 0 else
-                    Point(fst.location.x + (gs.samurai.size.w // 2),
-                          fst.location.y - (gs.samurai.size.h // 2)))
-            edgb = (None if fst.location.x > 800 else
-                    Point(fst.location.x + fst.length - (gs.samurai.size.w // 2),
-                          fst.location.y - (gs.samurai.size.h // 2)))
-            return pms_to_pnts(pms[1:], acc + ((edga, edgb),))
+    # None -> Path
+    # Return the path of least resistance
+    # out of all possible paths
+    # TODO: correctly find path of least resistance
+    def optimal_path():
+        # Point, Point, int -> bool
+        # Whether point a is approximately
+        # equal to point b in term of coordinates
+        # in range of err
+        def approx_equal(a, b, err):
+            return (abs(a.x - b.x) < err and 
+                    abs(a.y - b.y) < err)
 
-    # None -> tuple of Path 
-    # Produce a tuple of Path containing 
-    #   key locations to follow
-    #   to reach either GoldBag or exit,
-    #   represents the shortest path to
-    #   objective, returns 1 or more paths
-    def shortest_path(): 
-        gbp, _ = gs.gb.get_platform(gs.map)
-        smp, _ = gs.samurai.get_platform(gs.map)
-        
-        vsteps  = gbp.level - smp.level 
-        drc     = (Direction.L if gs.gb.position.x < gs.samurai.position.x 
-                   else Direction.R)
-        ftr = 1 
+        # Point, Point, Point -> 0|1|2
+        # Return 0 if a is closer to c than b
+        #        1 if b is closer to c than b
+        #        2 if a and b are at the same distance from c
+        def closest_pnt(a, b, c):
+            dsta = math.dist((a.x, a.y), (c.x, c.y))
+            dstb = math.dist((b.x, b.y), (c.x, c.y))
 
-        if vsteps >= 0:
-            pass
-        else:
-            ftr = -1 
+            if dsta < dstb:
+                return 0
+            if dstb < dsta:
+                return 1
+            else:
+                return 2
 
-
-        def next_level():
-            def gen_points(lvl, pos):
-                # Get all the points of the next level
-                ppnts = pms_to_pnts(get_pms_bylvl(lvl)) 
-                pnts = ()
-                # Get the closest edge of the possible
-                #   platforms to Samurai
-                for (a, b) in ppnts:
-                    if not (a is None) and not (b is None):
-                        dsta = math.dist((a.x, a.y), (pos.x,
-                                                      pos.y))
-
-                        dstb = math.dist((b.x, b.y), (pos.x,
-                                                      pos.y))
-                        if dsta and dstb:
-                            if dstb > dsta:
-                                pnts += (b,)
+        # tuple of Platform -> Path
+        # Convert platforms to Point(s)
+        # and insert mandatory Point(s)
+        def pms_topnts(topms):
+            err = 40
+            # Platform, tuple of Platform, Accumulator -> Path
+            def aux(fst, topm, acc):
+                if topm == ():
+                    gbpnt = Point(gs.gb.position.x, acc[-1].y)
+                    return (acc if approx_equal(gbpnt, acc[-1], err) else
+                            acc + (gbpnt,))
+                else:
+                    snd = topm[0]
+                    ledg, redg = snd.get_edges()
+                    fledg, fredg = fst.get_edges()
+                    if fst.level < snd.level:
+                        # Ascending
+                        cp = closest_pnt(ledg, redg, acc[-1]) 
+                        y  = fst.location.y - (sms.h // 2)
+                        ly = snd.location.y - (sms.h // 2)
+                        if cp == 0:
+                            x  = ledg.x - sms.w
+                            lx = ledg.x + (sms.w // 2)
+                        elif cp == 1:
+                            x  = redg.x + sms.w
+                            lx = redg.x - (sms.w // 2)
+                        else:
+                            x  = ledg.x - sms.w
+                            lx = ledg.x + (sms.w // 2)
+                        
+                        close_pnt = Point( x,  y)
+                        landg_pnt = Point(lx, ly)
+                    else:
+                        # Descending
+                        y  = fst.location.y - (sms.h // 2)
+                        ly = snd.location.y - (sms.h // 2)
+                        if (ledg.x < (fledg.x - sms.w) < redg.x or 
+                            ledg.x < (fledg.x - (sms.w // 4)) < redg.x):
+                            x  = fledg.x
+                            if ledg.x < fledg.x < redg.x:
+                                lx = fledg.x - (sms.w // 4) 
                             else:
-                                pnts += (a,)
+                                lx = redg.x - (sms.w // 2)
+                        else:
+                            x  = fredg.x
+                            if ledg.x < fredg.x < redg.x:
+                                lx = fredg.x + (sms.w // 4)
+                            else:
+                                lx = ledg.x + (sms.w // 2)
 
-                    elif not (a is None):
-                        pnts += (a,)
-                    elif not (b is None):
-                        pnts += (b,)
+                        close_pnt = Point( x,  y)
+                        landg_pnt = Point(lx, ly)
 
-                points = ()
-                # Filter points to only those that
-                #   are in the same direction as
-                #   the gold bag(drc)
-                for pnt in pnts:
-                    if drc_align(pnt, pos, drc):
-                        points += (pnt,) 
+                    if approx_equal(close_pnt, acc[-1], err):
+                        return aux(snd, topm[1:], acc + (landg_pnt,))
+                    else:
+                        return aux(snd, topm[1:], acc + (close_pnt, landg_pnt))
 
-                else:
-                    points = (pnt,)
+            return aux(topms[0], topms[1:], (gs.samurai.position,))
+        
 
-                return points
+        return pms_topnts(gs.map.paths(spi, gbpi)[0])
 
-            def next_points(lvl, acc):
-                points = gen_points(lvl, (acc[-1] if acc != () 
-                                          else gs.samurai.position))
-                return next_point(lvl, points, acc)
+    path = optimal_path()
 
-            def next_point(lvl, pnts, acc):
-                if lvl == gbp.level:
-                    return acc + (pnts[0],)
-                elif pnts == ():
-                    return None 
-                else:
-                    fst = pnts[0]
-                    return (next_points(lvl + ftr,
-                                       acc + (fst,))
-                               ,
-                            next_point(lvl, pnts[1:], acc))
-
-
-            return next_points(smp.level, ())
-
-        return next_level()
-
-
-    path = shortest_path()
     return path
 
 
@@ -806,6 +870,7 @@ def draw(img, gs, acns):
     # tuple of Platform -> None
     # Draw white line over each platform in mp on local img variable
     def draw_map(mp):
+        mp = mp.get_pms_astpl()
         for pm in mp:
             cv.line(img, (pm.location.x, pm.location.y),
                          (pm.location.x + pm.length, pm.location.y),
