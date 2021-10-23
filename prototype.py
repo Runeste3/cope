@@ -137,43 +137,59 @@ class Enemy(Entity):
     def update_status(self, _, gs):
         old_enms = gs.old_enms[0]
         if old_enms is None: return
-        # tuple of Enemy, Point, None|tuple(int, Point) -> Point, None
+        # tuple of Enemy -> Enemy|None 
         # Return the closest Point(Enemy) from tuple of Enemy(s)
-        #   relative to given Point, None if no Point is close
+        #   relative to current object position, None if no Point is close
         #   acc is used as an accumulator for comparison
-        def closest(tops, p, acc=None):
-            if tops == ():
-                return acc if acc is None else acc[1] 
-            else:
-                st = tops[0]
-                dst = math.dist((st.position.x, st.position.y), 
-                                (self.position.x, self.position.y))
-                if (type(st) == type(self)) and (dst <= 100):
-                    if (acc is None) or dst < acc[0]:
-                        return closest(tops[1:], p, (dst, st.position)) 
+        def closest(tops):
+            # rsf is a result so far accumulator 
+            # Either None or (Enemy, int)
+            # None -> if no close enemy found
+            # (Enemy, int) -> accumulates the distance and the
+            # that is considered the best match so far
+            # Returns only Enemy once it reaches end of Enemy tuple
+            def aux(tops, rsf=None):
+                if tops == ():
+                    return rsf[0] if not (rsf is None) else rsf
                 else:
-                    return closest(tops[1:], p, acc)
-        
-        old_pos = closest(old_enms, self.position)
+                    st = tops[0]
+                    dst = math.dist((st.position.x, st.position.y), 
+                                    (self.position.x, self.position.y))
+                    if (type(self) == type(st) and 
+                        (rsf is None or dst < (rsf[1]))):
+                        return aux(tops[1:], (st, dst)) 
+                    else: 
+                        return aux(tops[1:], rsf)
 
-        if old_pos is None: 
+            return aux(tops)
+        
+        
+        oenm = closest(old_enms)
+
+        if oenm is None: 
             return
-        if old_pos.x > self.position.x:
+
+        if oenm.position.x > self.position.x:
             self.direction = Direction.L
-        elif old_pos.x == self.position.x:
-            self.direction = None
+        elif oenm.position.x == self.position.x:
+            self.direction = oenm.direction 
         else:
             self.direction = Direction.R
 
-        self.speed = abs(old_pos.x - self.position.x)
+        if oenm.speed == 0:
+            self.speed = self.DFSP
+        else:
+            self.speed = ((oenm.speed + 
+                          abs(oenm.position.x - self.position.x)) // 2)
 
-        return old_pos
+        return oenm 
 
 
 class Bird(Enemy):
     CR = ((80 , 115, 140),
           (255, 120, 255))
     SIZE = (80, 80)
+    DFSP = 5
 
     def __init__(self, *args):
         super().__init__(*args, sz=self.SIZE, cr=self.CR)
@@ -184,21 +200,25 @@ class Burger(Enemy):
     CR = ((15, 120, 164),
           (20, 140, 240))
     SIZE = (80, 70)
+    DFSP = 30
 
     def __init__(self, *args):
         super().__init__(*args, sz=self.SIZE, cr=self.CR)
         self.state = State.STAND 
 
     def update_status(self, imgs, gs):
-        old_pos = super().update_status(imgs, gs)
+        oenm = super().update_status(imgs, gs)
 
-        if old_pos is None: return
+        if oenm is None: return
 
         pltfrm, _ = gs.map.get_platform(self.position) 
 
         if pltfrm is None:
-            if (old_pos.y < self.position.y and
-                    self.speed < 15):
+            mid_pm = gs.map.pms[3]
+            LOW_Y = 540
+            if ((mid_pm.location.x < self.position.x < 
+                    (mid_pm.location.x + mid_pm.length)) or
+                    self.position.y > LOW_Y):
                 self.state = State.DEAD
             else:
                 self.state = State.JUMP 
@@ -277,6 +297,8 @@ class Map:
     # to goal(platform)
     def paths(self, start, goal):
         def aux(rsf=(start,), visited=(), acc=()):
+            if rsf == ():
+                return acc
             if rsf[-1] == goal:
                 return aux(rsf[:-1], visited, acc + (rsf,)) 
             elif len(rsf) > 6 or rsf[-1] in rsf[:-1]:
@@ -288,8 +310,6 @@ class Map:
                     else:
                         seq = rsf + (node,)
                         return aux(seq, visited + (seq,), acc)
-                if len(rsf) == 1:
-                    return acc
                 else:
                     return aux(rsf[:-1], visited, acc)
 
@@ -316,19 +336,19 @@ class Map:
     def get_pms_astpl(self):
         return tuple(self.pms.values())
 
-    # Point -> Platform, int|None
+    # Point -> Platform, int|None, None
     # Find the platform and its' id 
     # if pnt lies on
     # if pnt isn't on any platform
-    # return None
-    def get_platform(self, pnt):
+    # return None, None
+    def get_platform(self, pnt, hy=False):
         def find_platform(pms, p):
             if pms == ():
-                return None
+                return None, None
             else:
                 pm = pms[0]
-                if pm.location.x <= p.x <= (pm.location.x + pm.length):
-                    if 1 < abs(p.y - pm.location.y) < 40:
+                if (pm.location.x - 10) <= p.x <= (pm.location.x + pm.length + 10):
+                    if 10 < (pm.location.y - p.y) < 75:
                         return pm, abs(len(pms) - 8)
 
                 return find_platform(pms[1:], p)
@@ -639,18 +659,23 @@ def main():
     f_gen  = frame_gen("demo.avi")
     frm    = next(f_gen)
     gs     = GameState(MAP_1)
+    path   = ()
+    acn    = None
     while not (frm is None):
         if not paused:
             # Collect current(fresh) game data
             gs   = detect(frm, gs)
             # Based on GameState setup a set of optimal interventions 
-            acns = intervene(gs)
+            path = intervene(gs, path)
+            # Decide based on GameState and current optimal Path
+            # what to do next move, attack, jump or drop
+            acn = best_action(gs, path, acn)
             # Draw both collected data and interventions on game img
-            draw(frm, gs, acns) 
+            draw(frm, gs, path, acn) 
             # Get a new frame
             frm = next(f_gen)
 
-        key = cv.waitKey(10)
+        key = cv.waitKey(1)
         # Exit  if 'q' key is pressed,
         # Pause if 'p' key is pressed
         if key == ord('q'):
@@ -658,31 +683,59 @@ def main():
         elif key == ord('p'):
             paused = not paused
     
-# GameState -> tuple of Action
-# Setup a set of optimal actions to follow in order
-#   to survive and reach game's objectives
+
+# Point, Point, int -> bool
+# Whether point a is approximately
+# equal to point b in term of coordinates
+# in range of err
+def approx_equal(a, b, err):
+    return (abs(a.x - b.x) < err and 
+            abs(a.y - b.y) < err)
+
+
+# GameState, Path -> Path 
+# Setup a new of optimal path(if Samurai is already in end goal
+#   or op is empty or Samurai diverged away from op) 
+#   to follow else reduce old path if Samurai
+#   reached a sub-route
+#       Path      -> Old path generated by this function
+#       GameState -> Current state of the game
 #
 # <Use 'python tests.py actions' to test this function>
 #
-def intervene(gs):
+def intervene(gs, op):
+    if gs.samurai is None or gs.gb is None:
+        return () 
+
+    if gs.samurai.state == State.JUMP:
+        return op
+
     _, spi  = gs.map.get_platform(gs.samurai.position)
     _, gbpi = gs.map.get_platform(gs.gb.position)
 
+
     sms = gs.samurai.size
+
+
+
+    # None -> None|int[0-6] 
+    # Return None if Samurai is not following one of the tasks in op
+    # else return the task index in path as int
+    def sam_stask():
+        for i, p in enumerate(op):
+            _, pmi = gs.map.get_platform(p)
+            if pmi == spi:
+                return i 
+            else:
+                continue
+        return None 
+
 
     # None -> Path
     # Return the path of least resistance
     # out of all possible paths
     # TODO: correctly find path of least resistance
     def optimal_path():
-        # Point, Point, int -> bool
-        # Whether point a is approximately
-        # equal to point b in term of coordinates
-        # in range of err
-        def approx_equal(a, b, err):
-            return (abs(a.x - b.x) < err and 
-                    abs(a.y - b.y) < err)
-
         # Point, Point, Point -> 0|1|2
         # Return 0 if a is closer to c than b
         #        1 if b is closer to c than b
@@ -760,10 +813,140 @@ def intervene(gs):
         
 
         return pms_topnts(gs.map.paths(spi, gbpi)[0])
-
-    path = optimal_path()
+    
+    sst = sam_stask()
+    if op == () or sst is None:
+        path = optimal_path()
+    else:
+        path = op[sst:]
 
     return path
+
+
+# GameState, Path, Action -> Action|None 
+# Decide what is the best action to take based on given
+# gs and pth to either move, attack, jump or drop
+def best_action(gs, pth, oacn):
+    if gs.samurai is None:
+        return None
+
+    # None -> Attack|Move|None
+    # return Attack if target is within attack range
+    # Move if target is coming from above
+    # to move away from target
+    # else None
+    def should_attack_orflee():
+        att_dst = 120
+        lh_diff  = 25
+        uh_diff  = 50
+        spos = gs.samurai.position
+        # Point -> Attack|Move|None
+        def direction(epos):
+            x_diff = epos.x - gs.samurai.position.x
+            y_diff = epos.y - gs.samurai.position.y
+            
+            if x_diff > 0: 
+                drc = Direction.R
+            elif x_diff < 0: 
+                drc = Direction.L
+            else:
+                drc = None
+
+            if y_diff > lh_diff:
+                return Attack(None, True)
+            elif y_diff < -uh_diff: 
+                if drc == Direction.R:
+                    return Move(Direction.L, att_dst)
+                else:
+                    return Move(Direction.R, att_dst)
+            elif drc is None:
+                return None
+            else:
+                return Attack(drc)
+
+
+
+        for enm in gs.enemies:
+            if enm.state == State.DEAD:
+                continue
+            edst = math.dist((enm.position.x, enm.position.y),
+                             (spos.x, spos.y))
+            if edst <= att_dst:
+                return direction(enm.position)
+        else:
+            return None
+
+
+    # None -> Move
+    # produce a move action based on the next path task
+    def move():
+        # Point, int, int -> Jump|None
+        # Either jump or drop based on wether
+        # level difference between pmi_a and pmi_b
+        def jump(p, pmi_a, pmi_b):
+            alvl = gs.map.pms[pmi_a].level
+            blvl = gs.map.pms[pmi_b].level
+            x_diff = p.x - gs.samurai.position.x
+
+            if x_diff < 0:
+                drc = Direction.L
+            elif x_diff > 0:
+                drc = Direction.R
+            else:
+                return None
+
+            if alvl < blvl:
+                return Jump(drc, abs(x_diff), VDirection.U)
+            elif alvl > blvl:
+                return Jump(drc, abs(x_diff), VDirection.D) 
+            else:
+                return None
+
+        # Point -> Move|None
+        # Calculate distance to point and return a Move action
+        # based on that
+        def move(p):
+            x_diff = p.x - gs.samurai.position.x
+            if x_diff < 0:
+                return Move(Direction.L, abs(x_diff))
+            elif x_diff > 0:
+                return Move(Direction.R, abs(x_diff))
+            else:
+                return None
+
+        _, ipm_i = gs.map.get_platform(pth[0])
+        for i, pnt in enumerate(pth[1:]):
+            _, pm_i = gs.map.get_platform(pnt)
+            n       = i + 1
+            npm_i = pm_i
+
+            if pm_i != ipm_i:
+                break
+
+        if approx_equal(gs.samurai.position, pth[n-1], 50):
+            return jump(pth[n], ipm_i, npm_i)
+        else:
+            return move(pth[n]) 
+
+            
+        
+
+
+
+    if gs.enemies is None:
+        attack = None
+    else:
+        attack = should_attack_orflee()
+
+    if attack:
+        return attack
+    elif pth == ():
+        return None
+    elif len(pth) > 1 and gs.samurai.state == State.STAND:
+        mv = move()
+        if mv: return mv
+
+    return oacn
 
 
 # String -> Generator -> BGR Image, None
@@ -792,12 +975,12 @@ def frame_gen(path : str):
 def show_img(img):
     cv.imshow("Game", img)
 
-# BGR Image, GameState, tuple of Action -> None
-#   Draw GameState and Actions on given image and show it in a window
+# BGR Image, GameState, Path, Action|None -> None
+#   Draw GameState and Path on given image and show it in a window
 #
 # <Tested Implicitly>
 #
-def draw(img, gs, acns):
+def draw(img, gs, pth, acn):
     if not gs.running:
         return
 
@@ -808,10 +991,19 @@ def draw(img, gs, acns):
     # Draw red rectangles around given Obj on local img variable
     def draw_rect(obj):
         # cv.rectangle(image, top-left, bottom-right, color, thickness)
-        mx = obj.size.w // 2
-        my = obj.size.h // 2
-        cv.rectangle(img, (obj.position.x - mx, obj.position.y - my),
-                          (obj.position.x + mx, obj.position.y + my),
+        if isinstance(obj, Obj):
+            x = obj.position.x
+            y = obj.position.y
+            mx = obj.size.w // 2
+            my = obj.size.h // 2
+        else:
+            x  = obj.x
+            y  = obj.y
+            mx = 50
+            my = 50
+
+        cv.rectangle(img, (x - mx, y - my),
+                          (x + mx, y + my),
                      (0, 0, 255), 3)
 
     # Samurai -> None
@@ -839,6 +1031,24 @@ def draw(img, gs, acns):
                 .format(("Standing" if sm.state == State.STAND else 
             ("In Air" if sm.state == State.JUMP else "Dead"))),
                    TXT_LOC, FONT, sz, clr, thc)
+        TXT_LOC = (TXT_LOC[0], TXT_LOC[1] + 25)
+        if acn is None:
+            text = "Samurai should do nothing"
+        else:
+            hdrc = "left" if acn.direction == Direction.L else "right" 
+
+            if type(acn) is Attack:
+                text = "Samurai should Attack to the {0}".format("lower direction"
+                        if acn.direction is None else hdrc)
+            elif type(acn) is Move:
+                text = "Samurai should Move {0} pixels to the {1} direction".format(
+                        acn.goal, hdrc)
+            elif type(acn) is Jump:
+                text = "Samurai should Jump {0} pixels to the {1} direction".format(
+                        acn.goal, hdrc + "-" + ("upper" if acn.vert_direction == 
+                        VDirection.U else "lower"))
+                
+        cv.putText(img, text, TXT_LOC, FONT, sz, clr, thc)
 
     # Enemy -> None
     # Draw given Enemy details as text on local img variable
@@ -889,43 +1099,52 @@ def draw(img, gs, acns):
 
     draw_map(gs.map)
     
+    if not (pth == ()):
+        prvp = None 
+        for p in pth:
+            draw_rect(p)
+            if not (prvp is None):
+                cv.line(img, (prvp.x, prvp.y), (p.x, p.y),
+                        (0, 255, 0), 3)
+
+            prvp = Point(p.x, p.y) 
+
+
     show_img(img)
 
 
          
 
-# tuple(BGR Image, BGR Image), GameState -> GameState
+# BGR Image, GameState -> GameState
 # Detect the current GameState from given two consecutive
 #   game BGR Images
 #
 # <Tested Implicitly>
 #
 def detect(img, gs):
-    sm   = fetch_sm(img, gs)
-    enms = fetch_enms(img, gs)
-    gb   = fetch_gb(img, gs)
+    hsv  = cv.cvtColor(img, cv.COLOR_BGR2HSV)
+    sm   = fetch_sm(hsv, img, gs)
+    enms = fetch_enms(hsv, img, gs)
+    gb   = fetch_gb(hsv, gs)
     # Replace the oldest enemy with the new one
     onms = gs.old_enms[1:] + (gs.enemies,)
-    
-    gs = GameState(MAP_1)
-    gs.samurai  = sm
-    gs.old_enms = onms 
-    gs.enemies  = enms
-    gs.gb       = gb
+    # New GameState object to avoid mutation 
+    ngs = GameState(MAP_1)
+    ngs.samurai  = sm
+    ngs.old_enms = onms 
+    ngs.enemies  = enms
+    ngs.gb       = gb
 
-    return gs
+    return ngs
 
-# BGR Image, Obj class -> tuple of Point
+# HSV Image, Obj class -> tuple of Point
 # Find objects that belong to given obj class
 #   that appear in given image and return each
 #   ones position relative to img
 #
 #   <Use "python tests.py fobjs_(sam or enms) <img number>" to test>
 #
-def find_objs(img, obj : Obj):
-    # Switch color space to hsv for better differentiation
-    hsv  = cv.cvtColor(img, cv.COLOR_BGR2HSV)
-    #
+def find_objs(hsv, obj : Obj):
     # Find pixels that lie between given lower-upper range
     #   and return threshold image(mask) where pixels of
     #   specified color are white(255) and everything
@@ -954,44 +1173,47 @@ def find_objs(img, obj : Obj):
     
     
 
-# BGR Image, GameState -> Samurai, None
+# HSV Image, BGR Image, GameState -> Samurai, None
 # Find and collect Samurai info from given BGR Images
 #   return None if no enemy was found
 #
 # <Use "python tests.py fetch_sm <img #>" to test>
 #
-def fetch_sm(img, gs) -> Samurai:
-    smp = find_objs(img, Samurai)
+def fetch_sm(hsv, bgr, gs) -> Samurai:
+    smp = find_objs(hsv, Samurai)
     # Samurai not found
     if smp == (): return None
     smp = smp[0]
     sm = Samurai()
     sm.position = smp
-    sm.update_status(img, gs)
+    sm.update_status(bgr, gs)
     
     return sm 
 
-# tuple(BGR Image, BGR Image), GameState -> tuple of Enemy, None
+# HSV Image, BGR Image, GameState -> tuple of Enemy, None
 # Find and collect all Enemy(s) info from given BGR Images
 #   return None if no enemy was found
 #
 # <Use "python tests.py fetch_enms <img #>" to test>
 #
-def fetch_enms(img, gs):
-    brdps = find_objs(img, Bird)
-    brgps = find_objs(img, Burger)
+def fetch_enms(hsv, bgr, gs):
+    brdps = find_objs(hsv, Bird)
+    brgps = find_objs(hsv, Burger)
     # No enemies found
     if brdps == ():
         if brgps == ():
             return None
         else:
-            enms = tuple(map(lambda p: Burger(None, None, 0, (p.x, p.y)), brgps))
+            enms = tuple(map(lambda p: Burger(None, None, Burger.DFSP, 
+                                              (p.x, p.y)), brgps))
     else:
-        enms = tuple(map(lambda p: Bird(  None, None, 0, (p.x, p.y)), brdps))
+        enms = tuple(map(lambda p: Bird(  None, None, Bird.DFSP, 
+                                        (p.x, p.y)), brdps))
         if brgps == ():
             pass
         else:
-            enms += tuple(map(lambda p: Burger(None, None, 0, (p.x, p.y)), brgps))
+            enms += tuple(map(lambda p: Burger(None, None, Burger.DFSP,
+                                               (p.x, p.y)), brgps))
 
 
 
@@ -1003,7 +1225,7 @@ def fetch_enms(img, gs):
         if len(toe) == 0:
             return 
         else:
-            toe[0].update_status(img, gs)
+            toe[0].update_status(None, gs)
             return aux(toe[1:])
 
     aux(enms)
@@ -1012,13 +1234,13 @@ def fetch_enms(img, gs):
     
 
 
-# BGR Image, GameState -> GoldBag, None
+# HSV Image, GameState -> GoldBag, None
 # Find and collect GoldBag info from given BGR Images
 #
 # <Use "python tests.py fetch_gb <img #>" to test>
 #
-def fetch_gb(img, gs):
-    gbp = find_objs(img, GoldBag)
+def fetch_gb(hsv, gs):
+    gbp = find_objs(hsv, GoldBag)
     # No gold bag found
     if gbp == (): return None
     gbp = gbp[0]

@@ -51,8 +51,8 @@ if len(sys.argv) > 2:
 elif len(sys.argv) > 1: 
     if sys.argv[1] == "actions":
         gs = prototype.GameState(prototype.MAP_1)
-        gs.gb.position = prototype.Point(500, 370)
-        gs.samurai.position = prototype.Point(670, 100)
+        gs.gb.position = prototype.Point(100, 510)
+        gs.samurai.position = prototype.Point(220, 100)
         res = prototype.intervene(gs)
         img = next(prototype.frame_gen("demo.avi"))
         print(res)
